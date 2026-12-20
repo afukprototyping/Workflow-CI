@@ -103,7 +103,8 @@ jobs:
         run: |
           mlflow models build-docker \
             --model-uri "runs:/$RUN_ID/model" \
-            --name "$IMAGE_NAME"
+            --name "$IMAGE_NAME" \
+            --env-manager=local
 
       - name: Log in to Docker Hub
         if: github.event_name != 'pull_request'
