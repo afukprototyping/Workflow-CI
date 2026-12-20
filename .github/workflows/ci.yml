@@ -1,0 +1,125 @@
+name: CI/CD MLflow Retraining
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "artifacts/**"
+      - "README.md"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  MLFLOW_TRACKING_URI: "file://${{ github.workspace }}/mlruns"
+  CI_RUN_INFO_PATH: "${{ github.workspace }}/ci_run_info.json"
+  IMAGE_NAME: "telco-churn"
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12.7
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.7"
+
+      - name: Check environment variables
+        run: |
+          echo "Tracking URI: $MLFLOW_TRACKING_URI"
+          echo "Run info path: $CI_RUN_INFO_PATH"
+          python --version
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install "mlflow==2.19.0" "sqlalchemy>=1.4,<2.1" "scikit-learn==1.6.0" "pandas==2.2.3" "numpy==2.2.1" "scipy==1.14.1" "matplotlib==3.11.2" "cloudpickle==3.1.0" "psutil>=5.9.0"
+
+      - name: Run MLflow project
+        run: |
+          rm -rf "$GITHUB_WORKSPACE/mlruns"
+          mlflow run MLProject --env-manager=local --experiment-name telco-churn-ci
+
+      - name: Get latest MLflow run_id and artifact directory
+        id: run_meta
+        run: |
+          python - <<'EOF'
+          import json
+          import os
+
+          with open(os.environ["CI_RUN_INFO_PATH"], encoding="utf-8") as fh:
+              info = json.load(fh)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"run_id={info['run_id']}\n")
+              fh.write(f"artifact_dir={info['artifact_dir']}\n")
+
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
+              fh.write(f"RUN_ID={info['run_id']}\n")
+              fh.write(f"ARTIFACT_DIR={info['artifact_dir']}\n")
+
+          print("Latest run_id:", info["run_id"])
+          print("Artifact dir:", info["artifact_dir"])
+          print("Metrics:", json.dumps(info["metrics"], indent=2))
+          EOF
+
+      - name: Copy artifacts to repository folder
+        run: |
+          rm -rf artifacts/latest_model
+          mkdir -p artifacts/latest_model
+          cp -r "$ARTIFACT_DIR"/. artifacts/latest_model/
+          ls -la artifacts/latest_model/
+
+      - name: Upload MLflow artifacts to GitHub Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlflow-model-artifacts-${{ steps.run_meta.outputs.run_id }}
+          path: artifacts/latest_model/
+
+      - name: Commit and push model artifacts to GitHub repository
+        if: github.event_name != 'pull_request'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add artifacts/latest_model/
+          if git diff --cached --quiet; then
+            echo "No artifact changes to commit."
+          else
+            git commit -m "chore(ci): save MLflow model artifacts for run ${{ steps.run_meta.outputs.run_id }} [skip ci]"
+            git push
+          fi
+
+      - name: Build Docker image with mlflow build-docker
+        if: github.event_name != 'pull_request'
+        run: |
+          mlflow models build-docker \
+            --model-uri "runs:/$RUN_ID/model" \
+            --name "$IMAGE_NAME"
+
+      - name: Log in to Docker Hub
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
+
+      - name: Tag Docker image
+        if: github.event_name != 'pull_request'
+        run: |
+          docker tag "$IMAGE_NAME:latest" "${{ secrets.DOCKER_HUB_USERNAME }}/$IMAGE_NAME:latest"
+          docker tag "$IMAGE_NAME:latest" "${{ secrets.DOCKER_HUB_USERNAME }}/$IMAGE_NAME:${{ github.sha }}"
+
+      - name: Push Docker image to Docker Hub
+        if: github.event_name != 'pull_request'
+        run: |
+          docker push "${{ secrets.DOCKER_HUB_USERNAME }}/$IMAGE_NAME:latest"
+          docker push "${{ secrets.DOCKER_HUB_USERNAME }}/$IMAGE_NAME:${{ github.sha }}"

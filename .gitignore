@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+mlruns/
+ci_run_info.json
+.env
+*.log
+.DS_Store
