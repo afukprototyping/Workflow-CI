@@ -1,7 +1,3 @@
-"""MLflow Project training entry point for GitHub Actions CI (Kriteria 3)."""
-
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -34,7 +30,6 @@ TARGET_COL = "Churn"
 
 
 def artifact_uri_to_path(uri: str) -> str:
-    """Convert file:// URI to local filesystem path if applicable."""
     parsed = urlparse(uri)
     if parsed.scheme == "file":
         return unquote(parsed.path)
@@ -43,7 +38,9 @@ def artifact_uri_to_path(uri: str) -> str:
 
 def parse_args() -> argparse.Namespace:
     base_dir = Path(__file__).resolve().parent
-    parser = argparse.ArgumentParser(description="Train Telco Churn model via MLflow Project.")
+    parser = argparse.ArgumentParser(
+        description="Pelatihan model Telco Customer Churn menggunakan MLflow Project."
+    )
     parser.add_argument("--n-estimators", type=int, default=100)
     parser.add_argument("--max-depth", type=int, default=8)
     parser.add_argument("--min-samples-split", type=int, default=5)
@@ -61,7 +58,7 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
+def main():
     args = parse_args()
 
     train_path = Path(args.dataset)
@@ -81,9 +78,13 @@ def main() -> None:
 
     max_depth = None if args.max_depth <= 0 else args.max_depth
 
-    # Reuse active run started by `mlflow run` if present, otherwise start a new run
+    # Gunakan run aktif dari `mlflow run` jika sudah berjalan
     active_run = mlflow.active_run()
-    context = mlflow.start_run(run_id=active_run.info.run_id) if active_run else mlflow.start_run(run_name="ci_rf_model")
+    context = (
+        mlflow.start_run(run_id=active_run.info.run_id)
+        if active_run
+        else mlflow.start_run(run_name="ci_rf_model")
+    )
 
     with context as run:
         model = RandomForestClassifier(
@@ -133,30 +134,27 @@ def main() -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
 
-            # Confusion matrix
             cm_file = tmp_path / "training_confusion_matrix.png"
             fig, ax = plt.subplots(figsize=(6, 5))
             ConfusionMatrixDisplay.from_predictions(
                 y_test, y_pred, display_labels=["No Churn", "Churn"], cmap="Blues", ax=ax
             )
-            ax.set_title("CI Confusion Matrix (Test Set)")
+            ax.set_title("Confusion Matrix (Test Set)")
             fig.tight_layout()
             fig.savefig(cm_file, dpi=150)
             plt.close(fig)
             mlflow.log_artifact(str(cm_file))
 
-            # ROC curve
             roc_file = tmp_path / "roc_curve.png"
             fig, ax = plt.subplots(figsize=(6, 5))
-            RocCurveDisplay.from_predictions(y_test, y_proba, ax=ax, name="CI RandomForest")
+            RocCurveDisplay.from_predictions(y_test, y_proba, ax=ax, name="RandomForest")
             ax.plot([0, 1], [0, 1], linestyle="--", color="gray")
-            ax.set_title("CI ROC Curve (Test Set)")
+            ax.set_title("ROC Curve (Test Set)")
             fig.tight_layout()
             fig.savefig(roc_file, dpi=150)
             plt.close(fig)
             mlflow.log_artifact(str(roc_file))
 
-            # metric_info.json
             metric_file = tmp_path / "metric_info.json"
             metric_file.write_text(
                 json.dumps({"run_id": run.info.run_id, "metrics": metrics}, indent=2),
@@ -164,7 +162,6 @@ def main() -> None:
             )
             mlflow.log_artifact(str(metric_file))
 
-            # classification_report.txt
             report_file = tmp_path / "classification_report.txt"
             report_file.write_text(
                 classification_report(
@@ -174,7 +171,7 @@ def main() -> None:
             )
             mlflow.log_artifact(str(report_file))
 
-        # Write run metadata so GitHub Actions can reliably locate run_id and artifacts
+        # Simpan informasi run terbaru untuk kebutuhan pipeline CI
         meta_out = os.getenv("CI_RUN_INFO_PATH")
         if meta_out:
             meta_path = Path(meta_out)

@@ -1,13 +1,13 @@
-# Workflow-CI (Kriteria 3 - Advance)
+# Workflow-CI - Telco Customer Churn
 
-Repositori **Kriteria 3 (Advance)** untuk submission akhir kelas *Membangun Sistem Machine Learning* (Dicoding).
+Pipeline Continuous Integration (CI) menggunakan **MLflow Project**, **GitHub Actions**, dan **Docker Hub** untuk otomatisasi *retraining* serta pengemasan model klasifikasi **IBM Telco Customer Churn** oleh **Afiq Dzakwan Anasti**.
 
-## Fitur CI/CD
-- Melatih ulang model **IBM Telco Customer Churn** menggunakan **MLflow Project** (`MLProject/`).
-- Menyimpan artefak model & evaluasi (`model/`, `training_confusion_matrix.png`, `roc_curve.png`, `metric_info.json`, `classification_report.txt`) ke **repositori GitHub yang sama** (`artifacts/latest_model/`) dan **GitHub Actions Artifacts**.
-- Membangun Docker Image menggunakan **`mlflow models build-docker`** dan melakukan push ke **Docker Hub**: `https://hub.docker.com/r/afukngerjainprototype/telco-churn`.
+## Alur Pipeline CI
+1. Menjalankan pelatihan ulang model melalui `mlflow run MLProject --env-manager=local`.
+2. Menyimpan artefak model dan hasil evaluasi (`model/`, `training_confusion_matrix.png`, `roc_curve.png`, `metric_info.json`, `classification_report.txt`) ke direktori `artifacts/latest_model/` di repositori ini serta sebagai GitHub Actions Artifact.
+3. Membangun Docker image model menggunakan `mlflow models build-docker` dan mengunggahnya ke Docker Hub (`afukngerjainprototype/telco-churn`).
 
-## Struktur Folder
+## Struktur Direktori
 ```text
 Workflow-CI/
 ├── .github/workflows/ci.yml
@@ -18,17 +18,15 @@ Workflow-CI/
 │   └── telco_churn_preprocessing/
 │       ├── train_processed.csv
 │       └── test_processed.csv
-├── artifacts/latest_model/   (dibuat otomatis oleh GitHub Actions)
+├── artifacts/latest_model/
 ├── docker_hub_link.txt
 └── README.md
 ```
 
-## Konfigurasi GitHub Secrets (Wajib)
-Tambahkan secrets berikut di **Settings → Secrets and variables → Actions**:
-- `DOCKER_HUB_USERNAME`: `afukngerjainprototype`
-- `DOCKER_HUB_ACCESS_TOKEN`: Personal Access Token Docker Hub (izin *Read & Write*)
+## Tautan Docker Hub
+`https://hub.docker.com/r/afukngerjainprototype/telco-churn`
 
-## Menjalankan Model dari Docker Hub (Lokal)
+Menjalankan container secara lokal:
 ```bash
 docker pull afukngerjainprototype/telco-churn:latest
 docker run -d -p 5005:8080 --name telco-churn-hub afukngerjainprototype/telco-churn:latest
